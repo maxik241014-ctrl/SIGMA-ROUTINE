@@ -1,5 +1,5 @@
 
-const CACHE_NAME = "sigma-routine-v2.1";
+const CACHE_NAME = "sigma-routine-v2.2";
 
 const APP_FILES = [
   "./",
@@ -8,56 +8,59 @@ const APP_FILES = [
   "./icon.svg"
 ];
 
+// Instalace nové verze
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then(async (cache) => {
-      await cache.addAll(APP_FILES);
-    })
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(APP_FILES))
+      .then(() => self.skipWaiting())
   );
-  self.skipWaiting();
 });
 
+// Aktivace nové verze a odstranění starých cache
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter(
-            (key) =>
+    caches.keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) =>
               key.startsWith("sigma-routine-") &&
               key !== CACHE_NAME
-          )
-          .map((key) => caches.delete(key))
+            )
+            .map((key) => caches.delete(key))
+        )
       )
-    )
+      .then(() => self.clients.claim())
   );
-
-  self.clients.claim();
 });
 
+// Aktualizace souborů aplikace
 self.addEventListener("fetch", (event) => {
-  if (event.request.method !== "GET") return;
+  const request = event.request;
 
-  const url = new URL(event.request.url);
-
-  if (url.origin !== self.location.origin) return;
+  if (
+    request.method !== "GET" ||
+    new URL(request.url).origin !== self.location.origin
+  ) {
+    return;
+  }
 
   event.respondWith(
-    fetch(event.request)
+    fetch(request)
       .then((response) => {
-        if (response && response.ok) {
+        if (response.ok) {
           const copy = response.clone();
-
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, copy);
-          });
+          caches.open(CACHE_NAME)
+            .then((cache) => cache.put(request, copy));
         }
 
         return response;
       })
-      .catch(async () => {
-        const cached = await caches.match(event.request);
-        return cached || Response.error();
-      })
+      .catch(() =>
+        caches.match(request).then(
+          (cached) => cached || caches.match("./index.html")
+        )
+      )
   );
 });
